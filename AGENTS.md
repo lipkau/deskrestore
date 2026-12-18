@@ -1,6 +1,6 @@
 # deskrestore
 
-A session manager for one Omarchy (Arch Linux, Hyprland) laptop. It saves which approved apps are open and where, and
+A session manager for Omarchy (Arch Linux, Hyprland) desktops. It saves which approved apps are open and where, and
 reopens them at the next login. It runs unsandboxed as the user, next to their browser profiles, SSH access and agent
 logins, so the rules below matter more than any feature.
 
@@ -19,6 +19,8 @@ Run `npm run lint` before committing; CI runs the same command.
 - Never save window titles, command lines, environments, URLs or terminal contents, and never log them.
 - Never replace the last good snapshot with the emptying desktop of a shutdown or with a partial restore.
 - Never edit `/usr/share/omarchy`. Everything lives in places the user owns, and uninstalling removes all of it.
-- Keep captured window data out of fixtures, issues and pull requests. Write synthetic fixtures.
+- This repository is public. Keep captured window data and personal details out of code, fixtures, commits, issues and
+  pull requests. Write synthetic fixtures.
+- Don't describe a vulnerability in another project here. Its maintainers hear about it privately first.
 
-Merging and installing on the laptop need the owner's confirmation.
+Merging and installing on a real desktop need the owner's confirmation.
