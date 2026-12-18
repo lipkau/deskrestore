@@ -1,4 +1,4 @@
-# deskrestore
+# omarchy-reopen-windows
 
 A session manager for Omarchy (Arch Linux, Hyprland) desktops. It saves which approved apps are open and where, and
 reopens them at the next login. It runs unsandboxed as the user, next to their browser profiles, SSH access and agent
