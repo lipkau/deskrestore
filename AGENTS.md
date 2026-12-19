@@ -13,6 +13,8 @@ library only.
 The tests need no Omarchy desktop: `tests/fakes.py` stands in for the kernel, the compositor and the apps. When a
 change depends on how the real ones behave, read Omarchy's and Hyprland's source at the supported version.
 
+Decisions and the alternatives to them are in `docs/decisions/`.
+
 ## Rules
 
 - Never run anything taken from a window or a process. Launch commands come only from installed menu entries and from
