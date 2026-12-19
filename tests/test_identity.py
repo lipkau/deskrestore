@@ -11,6 +11,7 @@ from unittest import mock
 
 from omarchy_reopen_windows.identity import Identifier, UnverifiedError, is_running
 from omarchy_reopen_windows.proc import (
+    UNIT_VARIABLE,
     Proc,
     Process,
     ProcessHiddenError,
@@ -278,6 +279,17 @@ class SecurityLabel(unittest.TestCase):
 
 class RealProcess(unittest.TestCase):
     """The fakes describe these kernel answers, so check them against the kernel itself."""
+
+    def test_a_process_keeps_the_unit_it_was_launched_in(self) -> None:
+        environment = {**os.environ, UNIT_VARIABLE: "made-up.service"}
+        pipe = subprocess.PIPE
+        with subprocess.Popen(["/usr/bin/cat"], env=environment, stdin=pipe, stdout=pipe) as child:
+            assert child.stdin and child.stdout
+            # Once it answers it runs. The kernel shows no environment for a moment before that.
+            child.stdin.write(b"x")
+            child.stdin.flush()
+            child.stdout.read(1)
+            self.assertEqual(Proc().unit(child.pid), "made-up.service")
 
     def test_a_deleted_executable_has_no_links_and_a_marked_path(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

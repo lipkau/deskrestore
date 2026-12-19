@@ -62,6 +62,7 @@ class FakeProc:
     processes: dict[int, Process] = field(default_factory=dict)
     directories: dict[int, str] = field(default_factory=dict)
     command_lines: dict[int, list[str]] = field(default_factory=dict)
+    units: dict[int, str] = field(default_factory=dict)
     terminated: list[int] = field(default_factory=list)
     stubborn: set[int] = field(default_factory=set)
     hidden: set[int] = field(default_factory=set)
@@ -95,6 +96,12 @@ class FakeProc:
             else:
                 self.processes[pid] = successor
         return process
+
+    def pids(self) -> list[int]:
+        return list(self.processes)
+
+    def unit(self, pid: int) -> str:
+        return self.units.get(pid, "")
 
     def children(self, pid: int) -> list[int]:
         return [process.pid for process in self.processes.values() if process.parent == pid]

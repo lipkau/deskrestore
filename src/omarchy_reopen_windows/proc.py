@@ -1,5 +1,6 @@
 """What the kernel says about a process, and a handle that can't slip to another process."""
 
+import contextlib
 import errno
 import os
 import re
@@ -9,6 +10,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 
+UNIT_VARIABLE = "OMARCHY_REOPEN_WINDOWS_UNIT"
 NAMESPACES = ("cgroup", "ipc", "mnt", "net", "pid", "time", "user", "uts")
 # A system service can pick its slice, the user's own too, but not a place inside this service.
 USER_MANAGER = re.compile(r"/user\.slice/user-(\d+)\.slice/user@\1\.service(?=/|$)")
@@ -129,6 +131,21 @@ class Proc:
                 exe=_read_exe(pid),
             )
         except (OSError, ValueError, IndexError, KeyError) as error:
+            raise _unreadable(pid, error) from error
+
+    def pids(self) -> list[int]:
+        return [int(name) for name in os.listdir("/proc") if name.isdecimal()]
+
+    def unit(self, pid: int) -> str:
+        """The systemd unit the process was launched in, or nothing that names one."""
+        # Browsers and similar apps move to a unit of their own, but everything they start keeps this.
+        with contextlib.suppress(OSError):
+            for variable in _read_text(pid, "environ").split("\0"):
+                if variable.startswith(UNIT_VARIABLE + "="):
+                    return variable.removeprefix(UNIT_VARIABLE + "=")
+        try:
+            return os.path.basename(_read_control_group(pid))
+        except OSError as error:
             raise _unreadable(pid, error) from error
 
     def children(self, pid: int) -> list[int]:

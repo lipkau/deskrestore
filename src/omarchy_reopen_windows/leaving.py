@@ -6,7 +6,6 @@ to go on anyway. Anything unexpected ends this process with another exit code, a
 
 import contextlib
 import os
-import subprocess
 import sys
 import time
 
@@ -14,6 +13,7 @@ from omarchy_reopen_windows import history
 from omarchy_reopen_windows.capture import UNREADABLE, Capture, Capturer
 from omarchy_reopen_windows.files import UntrustedFileError
 from omarchy_reopen_windows.identity import Identifier, UnverifiedError
+from omarchy_reopen_windows.notify import send
 from omarchy_reopen_windows.proc import ProcessUnreadableError
 from omarchy_reopen_windows.registry import Quit, RegistryError
 from omarchy_reopen_windows.session import SessionError
@@ -113,11 +113,11 @@ def quit_apps(identifier: Identifier, captured: Capture, asked: set[str], second
 def tell(action: str, reason: str) -> bool:
     """Whether the notification was delivered."""
     what, anyway = WORDS[action]
-    command = ["omarchy-notification-send", "-u", "critical", f"{what} stopped", reason]
-    # A click anywhere on the notification runs the first one.
-    command += ["--action", "Keep working", "true", "--action", anyway, SHIM, action, "--leave-now"]
-    try:
-        done = subprocess.run(command, stdin=subprocess.DEVNULL, timeout=5, check=False)
-    except OSError, subprocess.SubprocessError:
-        return False
-    return done.returncode == 0
+    return send(
+        f"{what} stopped",
+        reason,
+        # A click anywhere on the notification runs the first one.
+        *("--action", "Keep working", "true"),
+        *("--action", anyway, SHIM, action, "--leave-now"),
+        urgency="critical",
+    )
