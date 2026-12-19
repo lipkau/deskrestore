@@ -4,10 +4,77 @@ Brings back the open windows of an [Omarchy](https://omarchy.org) desktop after 
 each app returns to its workspace and its place in the layout, and apps you install later do too. It also covers the
 reboot that Omarchy offers after a kernel update.
 
-> **Not usable yet.** The [issues](https://github.com/lipkau/omarchy-reopen-windows/issues) hold the design and the plan.
+> **New and little tested.** It is written for Omarchy 4.6.1 with Hyprland 0.57.2. The scripts in
+> [`desktop-checks/`](desktop-checks/) ask a real desktop the questions that tests can't answer, and nobody has run them
+> yet. The sections below say what depends on them.
 
 omarchy-reopen-windows starts apps the way your app menu does. It never replays the command of what was running, never
 saves window titles or command lines, and never touches another app's files.
+
+## Install
+
+```sh
+git clone https://github.com/lipkau/omarchy-reopen-windows.git
+cd omarchy-reopen-windows
+./bin/omarchy-reopen-windows install
+```
+
+Do this in a terminal on the desktop, then log out and in once. Until then, windows are saved, but Omarchy's menu
+doesn't know about omarchy-reopen-windows yet. To update, pull and install again. Your settings and the snapshots stay.
+
+The installer changes only your home folder:
+
+- the program in `~/.local/lib/omarchy-reopen-windows/`, and a link to it in `~/.local/bin/`,
+- a user service that saves and restores,
+- the settings for single apps, `~/.config/omarchy-reopen-windows/apps.toml`,
+- a marked block at the end of `~/.config/hypr/hyprland.lua`, which puts its script in front of Omarchy's own. If you
+  reset that file, as `omarchy refresh hyprland` does, install again.
+
+Omarchy starts your browser without a window at login, so that it opens faster. Brave and similar browsers may then not
+bring their windows back. The installer asks whether it may turn that off.
+
+`omarchy-reopen-windows uninstall` removes all of it, with the snapshots, and turns that browser start on again if the
+installer had turned it off.
+
+## Use
+
+There is nothing to do. It saves while you work, and reopens the windows at the next login.
+
+| Command                                    | What it does                                                      |
+| ------------------------------------------ | ----------------------------------------------------------------- |
+| `omarchy-reopen-windows status`            | shows what is saved, and which open windows are left out and why  |
+| `omarchy-reopen-windows save`              | saves now, also when there are fewer windows                      |
+| `omarchy-reopen-windows skip-next`         | starts the next login without these windows, and keeps them saved |
+| `omarchy-reopen-windows disable`, `enable` | stops saving and restoring, and starts it again                   |
+
+Omarchy's shell hides commands that start with `omarchy-` from Tab completion, this one too.
+
+### Which apps it works with
+
+Every app in your app menu, including Flatpaks and web apps, as soon as you install it. There is nothing to set up.
+
+What is inside the windows is up to each app. A file manager starts in its usual folder, and Firefox brings its tabs
+back only if you turned that on in its settings. Brave, Chrome, Chromium, Edge, VS Code, foot and T3 Code get special
+treatment, so that tabs, folders and terminal directories come back too.
+
+Not every window can come back:
+
+- A program without an entry in the app menu, such as one you start from a terminal, is left out. `status` counts these.
+- So is an app in a sandbox other than Flatpak's.
+- An app that puts all its windows into one process, but opens only one when it starts, may come back with fewer.
+- An app that Omarchy or Hyprland starts at login anyway can open twice. Leave it out as below.
+
+To leave an app out, add it to the list at the top of `apps.toml`, with the name that `status` shows:
+
+```toml
+leave_out = ["org.example.Player"]
+```
+
+An app that needs other arguments can have an entry of its own there. The comments in the file explain
+the settings. A change counts at once. With a mistake in the file nothing is saved or started, and
+`omarchy-reopen-windows status` says what is wrong.
+
+Programs in a terminal have to be listed under `apps.foot.tuis`. They start again without arguments.
 
 ## What it saves
 
@@ -33,9 +100,6 @@ must not become the desktop you get back.
 `omarchy-reopen-windows save` saves at once, also with fewer windows. `omarchy-reopen-windows status` shows what is
 saved, which of the open windows are, and why the others aren't.
 
-Windows are left out when their program has no entry in the app menu, such as one you start from a terminal, or when it
-runs in a sandbox other than Flatpak's.
-
 ## What happens when you reboot
 
 > The scripts in [`desktop-checks/`](desktop-checks/) test this section on a real desktop. Nobody has run them yet, so
@@ -45,9 +109,9 @@ When you log out, reboot or shut down from Omarchy's menu, or when an update off
 first saves the desktop. Then it asks apps that reopen their own windows, such as Brave, to quit as a whole. They get 15
 seconds. Then Omarchy closes the rest and goes on.
 
-If the desktop can't be saved, or an app doesn't quit, perhaps because it asks you something, it stops and tells you why.
-The notification has a button that goes on anyway. If omarchy-reopen-windows itself is broken, Omarchy reboots as if it
-weren't there.
+If the desktop can't be saved, or an app doesn't quit, perhaps because it asks you something, it stops and tells you
+why. The notification has a button that goes on anyway. If omarchy-reopen-windows itself is broken, Omarchy reboots as
+if it weren't there.
 
 `omarchy reboot`, `omarchy system reboot` and `systemctl reboot` skip all this. You then get back what was last saved
 automatically, and an app that reopens its own windows may have forgotten some.

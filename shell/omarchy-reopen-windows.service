@@ -1,0 +1,18 @@
+# Made by omarchy-reopen-windows install. An update replaces this file, so put changes into a drop-in.
+[Unit]
+Description=Save which apps are open and where, and reopen them at login
+# By then, Hyprland's environment has reached the user's service manager.
+After=graphical-session.target
+PartOf=graphical-session.target
+ConditionEnvironment=HYPRLAND_INSTANCE_SIGNATURE
+# It ends with an error when Hyprland does, and has to be there again for the next session.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=%h/.local/lib/omarchy-reopen-windows/bin/omarchy-reopen-windows daemon
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
