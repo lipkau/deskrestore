@@ -130,6 +130,89 @@ class Hyprland:
             seats[parts[0]] = seat
         return seats
 
+    def active_window(self) -> str:
+        """The address of the window that has focus, or nothing."""
+        try:
+            answer = json.loads(self._request("-j", "activewindow"))
+            address = str(answer.get("address", ""))
+        except (ValueError, RecursionError, AttributeError) as error:
+            raise HyprlandError("hyprctl activewindow gave an unexpected answer") from error
+        return address if ADDRESS.fullmatch(address) else ""
+
+    def move_to_workspace(self, address: str, workspace: str) -> None:
+        """Without following it there. The workspace comes into being if it has to."""
+        target = f"workspace = {_quote(workspace)}, follow = false"
+        self._dispatch(f"hl.dsp.window.move({{ {target}, window = {_window(address)} }})")
+
+    def move_to_monitor(self, address: str, monitor: str) -> None:
+        target = f"monitor = {_quote(monitor)}, follow = false"
+        self._dispatch(f"hl.dsp.window.move({{ {target}, window = {_window(address)} }})")
+
+    def set_floating(self, address: str, floating: bool) -> None:
+        action = "on" if floating else "off"
+        self._dispatch(f"hl.dsp.window.float({{ action = '{action}', window = {_window(address)} }})")
+
+    def pin(self, address: str) -> None:
+        self._dispatch(f"hl.dsp.window.pin({{ action = 'on', window = {_window(address)} }})")
+
+    def set_fullscreen(self, address: str, mode: int) -> None:
+        kind = "fullscreen" if mode & 2 else "maximized"
+        self._dispatch(
+            f"hl.dsp.window.fullscreen({{ mode = '{kind}', action = 'set', window = {_window(address)} }})"
+        )
+
+    def resize(self, address: str, width: int, height: int) -> None:
+        self._dispatch(f"hl.dsp.window.resize({{ x = {width}, y = {height}, window = {_window(address)} }})")
+
+    def resize_by(self, address: str, width: int, height: int) -> None:
+        change = f"x = {width}, y = {height}, relative = true"
+        self._dispatch(f"hl.dsp.window.resize({{ {change}, window = {_window(address)} }})")
+
+    def move(self, address: str, x: int, y: int) -> None:
+        self._dispatch(f"hl.dsp.window.move({{ x = {x}, y = {y}, window = {_window(address)} }})")
+
+    def swap(self, address: str, other: str) -> None:
+        self._dispatch(f"hl.dsp.window.swap({{ window = {_window(address)}, target = {_window(other)} }})")
+
+    def move_workspace(self, workspace: str, monitor: str) -> None:
+        target = f"workspace = {_quote(workspace)}, monitor = {_quote(monitor)}"
+        self._dispatch(f"hl.dsp.workspace.move({{ {target} }})")
+
+    def focus_window(self, address: str) -> None:
+        self._dispatch(f"hl.dsp.focus({{ window = {_window(address)} }})")
+
+    def focus_workspace(self, workspace: str) -> None:
+        self._dispatch(f"hl.dsp.focus({{ workspace = {_quote(workspace)} }})")
+
+    def focus_monitor(self, monitor: str) -> None:
+        self._dispatch(f"hl.dsp.focus({{ monitor = {_quote(monitor)} }})")
+
+    def tell_layout(self, address: str, message: str) -> None:
+        """A message to the scrolling layout, about the tile that has focus. Fails when another has it."""
+        self._run(
+            _only_on_shown_workspace(address) + "local focused = hl.get_active_window() "
+            "assert(focused and focused.address == window.address, 'the user is elsewhere') "
+            f"run(hl.dsp.layout({_quote(message)}))"
+        )
+
+    def focus_without_scrolling(self, address: str) -> None:
+        """Focus a tile of the shown workspace, but leave the part of the layout that is in view."""
+        self._run(
+            _only_on_shown_workspace(address) + "run(hl.dsp.layout('inhibit_scroll true')) "
+            f"local focused = pcall(run, hl.dsp.focus({{ window = {_window(address)} }})) "
+            "run(hl.dsp.layout('inhibit_scroll false')) assert(focused, 'refused')"
+        )
+
+    def _dispatch(self, dispatcher: str) -> None:
+        self._run(f"run({dispatcher})")
+
+    def _run(self, lua: str) -> None:
+        # A dispatcher that fails only says so in what it returns.
+        run = "local function run(d) local done = hl.dispatch(d) assert(done and done.ok, 'refused') end "
+        if self._request("eval", run + lua) != "ok":
+            # The answer can quote what was sent, and that has no place in the journal.
+            raise HyprlandError("Hyprland refused to rearrange a window")
+
     def _query(self, command: str) -> list[Mapping[str, Any]]:
         try:
             answer = json.loads(self._request("-j", command))
@@ -193,6 +276,34 @@ class Events:
 
 def socket_path(runtime_folder: str, instance: str) -> str:
     return os.path.join(runtime_folder, "hypr", instance, ".socket2.sock")
+
+
+def _quote(text: str) -> str:
+    """A Lua string that has only letters and digits as they are.
+
+    hyprctl looks for words such as "/--batch" anywhere in a request, not only where its command is.
+    """
+    return "'" + "".join(chr(b) if chr(b).isalnum() and b < 128 else f"\\{b:03}" for b in text.encode()) + "'"
+
+
+def _window(address: str) -> str:
+    if not ADDRESS.fullmatch(address):
+        raise HyprlandError("a window has an odd address")
+    return _quote(f"address:{address}")
+
+
+def _only_on_shown_workspace(address: str) -> str:
+    """Lua that ends the request unless the window is where layout messages go.
+
+    They go to the shown workspace of the focused monitor. The user can switch between two requests, so
+    the check and the message have to be in one.
+    """
+    return (
+        f"local window = hl.get_window({_window(address)}) local there = window and window.workspace "
+        "local shown = hl.get_active_workspace() "
+        "assert(there and shown and not hl.get_active_special_workspace() and there.id == shown.id "
+        "and there.addressable_name == shown.addressable_name, 'the user is elsewhere') "
+    )
 
 
 def _monitor(item: Mapping[str, Any]) -> Monitor:

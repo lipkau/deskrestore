@@ -52,6 +52,30 @@ weren't there.
 `omarchy reboot`, `omarchy system reboot` and `systemctl reboot` skip all this. You then get back what was last saved
 automatically, and an app that reopens its own windows may have forgotten some.
 
+## What happens when you log in
+
+omarchy-reopen-windows starts the apps from the last snapshot that aren't open yet, moves each window to its workspace
+as it opens, and then rebuilds the layout. It does this once per login. Restarting the service or reloading Hyprland
+doesn't repeat it.
+
+- A terminal opens in its last directory, or in your home folder when that is gone. A listed program such as `nvim`
+  starts in it without any arguments, and the terminal closes with that program.
+- An app that reopens its own windows is started once. It doesn't say which window is which. So when its windows were on
+  several workspaces, they stay where they open, and a notification says so.
+- Any other app is started once. If it then opens fewer windows than it had, it is started again for the next one, until
+  all are back or a start brings no new window.
+- The scrolling layout gets its columns, widths, stacks and visible part back, and dwindle its order of tiles. That
+  works on a workspace that has exactly the tiles it had before. Split sizes in dwindle and window groups don't come
+  back.
+- If you go to another workspace or window meanwhile, new windows still go to their workspace, but the layout stays as
+  it is.
+
+Windows that didn't come back stay in the snapshot, and a notification names their apps. An app is never started a
+second time because it is slow. When two logins in a row end before everything is back, the next one starts without
+restoring. `omarchy-reopen-windows skip-next` does that on purpose.
+
+> `desktop-checks/4-scrolling-layout.sh` tests the scrolling layout on a real desktop. Nobody has run it yet.
+
 This is an independent project, not part of Omarchy.
 
 ## Security
@@ -61,4 +85,6 @@ Please report a vulnerability privately, through
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The code that rebuilds layouts is adapted from
+[omarchy-last-session](https://github.com/asmyshlyaev177/omarchy-last-session), also under the
+[MIT License](src/omarchy_reopen_windows/licenses/omarchy-last-session.txt).

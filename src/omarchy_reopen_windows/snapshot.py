@@ -154,17 +154,15 @@ def carry(live: Snapshot, saved: Snapshot, expected: Mapping[str, int]) -> Snaps
     For windows that went away although the user closed none. Their columns go to the right of the
     live ones. Carrying into the same desktop again gives the same result.
     """
-    missing = _missing(live, saved, expected)
+    missing = find_missing(live, saved, expected)
     if not missing:
         return live
     workspaces = {workspace.name: workspace for workspace in live.workspaces}
     before = {workspace.name: workspace for workspace in saved.workspaces}
-    covered = {
-        (workspace.monitor, _is_special(workspace)) for workspace in live.workspaces if workspace.shown
-    }
+    covered = {(workspace.monitor, is_special(workspace)) for workspace in live.workspaces if workspace.shown}
     for name in {saved.windows[index].workspace for index in missing} - workspaces.keys():
         old = before[name]
-        shown = old.shown and (old.monitor, _is_special(old)) not in covered
+        shown = old.shown and (old.monitor, is_special(old)) not in covered
         workspaces[name] = replace(old, columns=(), focus=None, shown=shown)
     columns: dict[tuple[str, int], int] = {}
     heights: dict[tuple[str, int], int] = {}
@@ -199,7 +197,7 @@ def carry(live: Snapshot, saved: Snapshot, expected: Mapping[str, int]) -> Snaps
     return Snapshot((*live.monitors, *unplugged), tuple(workspaces.values()), tuple(windows))
 
 
-def _missing(live: Snapshot, saved: Snapshot, expected: Mapping[str, int]) -> list[int]:
+def find_missing(live: Snapshot, saved: Snapshot, expected: Mapping[str, int]) -> list[int]:
     """Which saved windows to add, as indexes.
 
     The surest matches are made first, over all windows. What is left for the last step is a guess:
@@ -228,7 +226,7 @@ def _missing(live: Snapshot, saved: Snapshot, expected: Mapping[str, int]) -> li
     return missing
 
 
-def _is_special(workspace: Workspace) -> bool:
+def is_special(workspace: Workspace) -> bool:
     return workspace.name.partition(":")[0] == "special"
 
 

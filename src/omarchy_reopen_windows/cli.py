@@ -14,6 +14,7 @@ from omarchy_reopen_windows.identity import Identifier
 from omarchy_reopen_windows.paths import Paths
 from omarchy_reopen_windows.proc import Proc, Process, ProcessHiddenError, ProcessUnreadableError
 from omarchy_reopen_windows.registry import RegistryError
+from omarchy_reopen_windows.restore import Restorer
 from omarchy_reopen_windows.session import InstanceError, SessionError
 from omarchy_reopen_windows.snapshot import Snapshot, SnapshotError, count_apps
 from omarchy_reopen_windows.store import Generation, Store, StoreError
@@ -97,7 +98,8 @@ def run_daemon(paths: Paths, store: Store) -> None:
     proc = Proc()
     capturer = create_capturer(paths, instance, proc, proc.read(os.getpid()))
     with closing(Events(socket_path(paths.runtime, instance))) as events:
-        daemon.run(store, capturer, events, instance)
+        restorer = Restorer(store, Hyprland(instance), capturer, proc, events, instance)
+        daemon.run(store, capturer, restorer, events, instance)
 
 
 def leave_session(paths: Paths, action: str, *, now: bool) -> bool:

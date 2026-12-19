@@ -11,8 +11,9 @@ from omarchy_reopen_windows import cli, daemon, history
 from omarchy_reopen_windows.capture import Capture, UnsteadyError
 from omarchy_reopen_windows.hypr import HyprlandError
 from omarchy_reopen_windows.paths import Paths
+from omarchy_reopen_windows.restore import Outcome
 from omarchy_reopen_windows.session import Session
-from omarchy_reopen_windows.snapshot import count_apps
+from omarchy_reopen_windows.snapshot import Snapshot, count_apps
 from omarchy_reopen_windows.store import Generation, StoreError
 from tests.desktop import desktop
 from tests.test_capture import client
@@ -47,6 +48,12 @@ class FakeSession:
         self.now = until
         return False
 
+    def wait_for_desktop(self, saved: object) -> None:
+        pass
+
+    def run(self, source: Snapshot) -> Outcome:
+        return Outcome(count_apps(source), ())
+
     def capture(self) -> Capture:
         self.looks += 1
         if self.error:
@@ -65,7 +72,7 @@ class DaemonTest(StoreTest):
             contextlib.redirect_stderr(journal),
             self.assertRaises(HyprlandError),
         ):
-            daemon.run(self.store, session, session, instance)  # type: ignore[arg-type]
+            daemon.run(self.store, session, session, session, instance)  # type: ignore[arg-type]
         return journal.getvalue()
 
     def saved(self) -> dict[str, int]:

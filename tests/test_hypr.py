@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import socket
 import stat
 import tempfile
@@ -49,7 +50,8 @@ class FakeHyprctl(unittest.TestCase):
             file.write(
                 "#!/bin/sh\n"
                 f'[ "$HYPRLAND_INSTANCE_SIGNATURE" = test ] || exit 1\ncd {self.folder} || exit 1\n'
-                'case "$1$2" in -j*) exec cat "$2" ;; repl*) exec cat seats ;; esac\n'
+                'case "$1$2" in -j*) exec cat "$2" ;; repl*) exec cat seats ;;'
+                ' eval*) printf "%s\\n" "$2" >>sent; exec cat result ;; esac\n'
             )
         os.chmod(program, stat.S_IRWXU)
         self.hyprland = Hyprland("test", program)
@@ -132,6 +134,44 @@ class Questions(FakeHyprctl):
         ):
             with self.assertRaises(HyprlandError):
                 hyprland.clients()
+
+
+class Changes(FakeHyprctl):
+    def sent(self) -> str:
+        with open(os.path.join(self.folder, "sent"), encoding="utf-8") as file:
+            return file.read()
+
+    def test_a_name_is_only_ever_a_name(self) -> None:
+        """Neither Lua nor hyprctl, which looks for its own commands anywhere, finds anything in it."""
+        self.answer("result", b"ok\n")
+        for name in ("name:it's\\' , x = os.exit() --", "name:x/--batch ; dispatch y", "name:\u00e9 1"):
+            for send in (
+                lambda name=name: self.hyprland.move_to_workspace("0xabc", name),
+                lambda name=name: self.hyprland.move_workspace("1", name),
+                lambda name=name: self.hyprland.focus_workspace(name),
+            ):
+                with self.subTest(name=name):
+                    send()
+                    sent = self.sent().splitlines()[-1]
+                    self.assertNotIn("/", sent)
+                    self.assertNotIn(";", sent)
+                    texts = re.findall(r"'((?:[A-Za-z0-9]|\\\d{3})*)'", sent)
+                    decoded = [
+                        re.sub(rb"\\(\d{3})", lambda m: bytes([int(m[1])]), text.encode()).decode()
+                        for text in texts
+                    ]
+                    self.assertIn(name, decoded)
+
+    def test_an_odd_address_is_never_sent(self) -> None:
+        with self.assertRaises(HyprlandError):
+            self.hyprland.focus_window("0xabc' })")
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "sent")))
+
+    def test_notices_a_refusal_and_does_not_repeat_it(self) -> None:
+        self.answer("result", b"error: private name")
+        with self.assertRaises(HyprlandError) as caught:
+            self.hyprland.tell_layout("0xabc", "promote")
+        self.assertNotIn("private", str(caught.exception))
 
 
 class EventSocket(unittest.TestCase):
