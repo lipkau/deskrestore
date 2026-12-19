@@ -170,11 +170,14 @@ class Lock(StoreTest):
             pass
 
     def test_only_one_daemon_runs_at_a_time(self) -> None:
+        self.assertIsNone(self.store.daemon())
         with Store(self.path).only_daemon():
+            self.assertEqual(self.store.daemon(), os.getpid())
             with self.assertRaisesRegex(StoreError, "running already"), self.store.only_daemon():
                 pass
             with self.store.locked():
                 self.store.commit(OLD)
+        self.assertIsNone(self.store.daemon())
         with self.store.only_daemon():
             pass
 

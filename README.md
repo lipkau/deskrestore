@@ -24,6 +24,18 @@ It never holds window titles, command lines, environments, URLs, terminal conten
 omarchy-reopen-windows doesn't encrypt snapshots ([why](docs/decisions/0001-no-snapshot-encryption.md)). Without
 full-disk encryption, someone with your disk can read them.
 
+### When it saves
+
+A second after something on the desktop changed, and every 15 seconds. When windows are gone, it waits 10 seconds before
+it believes that you closed them, and 60 seconds when none is left. A session that ends closes its windows too, and that
+must not become the desktop you get back.
+
+`omarchy-reopen-windows save` saves at once, also with fewer windows. `omarchy-reopen-windows status` shows what is
+saved, which of the open windows are, and why the others aren't.
+
+Windows are left out when their program has no entry in the app menu, such as one you start from a terminal, or when it
+runs in a sandbox other than Flatpak's.
+
 This is an independent project, not part of Omarchy.
 
 ## Security

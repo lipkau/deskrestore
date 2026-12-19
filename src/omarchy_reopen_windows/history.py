@@ -6,7 +6,7 @@ daemon, a shutdown and the command line can't undo each other's work.
 
 import time
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from omarchy_reopen_windows.session import Decision, Phase, Session, SessionError, check_instance
 from omarchy_reopen_windows.snapshot import EMPTY, Snapshot, carry, count_apps
@@ -63,32 +63,49 @@ def finish_restore(store: Store, instance: str, missing: Mapping[str, int]) -> N
             store.write_session(session.restored(missing))
 
 
-def autosave(store: Store, instance: str, live: Snapshot, taken_at: float) -> Snapshot | None:
+@dataclass(frozen=True, slots=True)
+class Saved:
+    desktop: Snapshot
+    since: float
+    """Differs after every save that wrote something, also when that was the same desktop again."""
+
+
+def read_saved(store: Store) -> Saved:
+    session = store.read_session()
+    return Saved(store.newest() or EMPTY, session.not_before if session else 0.0)
+
+
+def autosave(store: Store, instance: str, live: Snapshot, known: Saved, taken_at: float) -> Saved | None:
     """Save the desktop. `taken_at` is what `since_boot` said before anything of it was read.
 
-    Only for the one that holds `store.only_daemon()`. Others save too, but they always leave behind
+    `known` is what `live` was compared with. When someone else saved since, nobody has yet asked
+    whether `live` may replace that, so this refuses.
+
+    Only for the one that holds `store.only_daemon`. Others save too, but they always leave behind
     from when on a desktop is new enough, so whatever this one read before that is refused.
 
-    Returns what is saved now, or None when a restore or a shutdown is under way, or saving is off.
+    Returns what is saved now. None when it refused, also because a restore or a shutdown is under way
+    or saving is off.
     """
     with store.locked():
         session = store.read_session()
-        if not session or not session.may_save(instance, taken_at):
+        if not session or not session.may_save(instance, taken_at) or read_saved(store) != known:
             return None
-        saved = store.newest() or EMPTY
+        saved = known.desktop
         thawed = session.thawed(count_apps(saved)) if session.closing else session
         seen = thawed.seen(count_apps(live))
         new = carry(live, saved, seen.expected)
         # A look that changes nothing isn't worth a write. When someone with an older desktop saves after
         # it, the next look corrects that.
-        if seen != session or new != saved:
+        changed = seen != session or new != saved
+        if changed:
             # Cut short after this step, no older desktop can be saved. Cut short after the next one, the
             # record still says what was missing before, so the next login keeps the good snapshot.
             store.write_session(replace(thawed, not_before=taken_at))
         store.commit(new)
         if seen != thawed:
             store.write_session(replace(seen, not_before=taken_at))
-        return new
+        return Saved(new, taken_at) if changed else known
 
 
 def save_now(store: Store, instance: str, live: Snapshot, taken_at: float) -> bool:

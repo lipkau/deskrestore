@@ -24,7 +24,8 @@ class HistoryTest(StoreTest):
         return self.decision
 
     def save(self, instance: str, live: Snapshot, now: float = 0.0) -> bool:
-        return history.autosave(self.store, instance, live, now) is not None
+        known = history.read_saved(self.store)
+        return history.autosave(self.store, instance, live, known, now) is not None
 
     def session(self) -> Session:
         session = self.store.read_session()
@@ -277,7 +278,7 @@ class Shutdown(HistoryTest):
 class FirstRun(StoreTest):
     def test_has_nothing_to_restore_and_starts_saving(self) -> None:
         self.assertEqual(history.claim(self.store, "first"), (Decision.RESTORE, None))
-        self.assertTrue(history.autosave(self.store, "first", PART, 0.0))
+        self.assertTrue(history.autosave(self.store, "first", PART, history.read_saved(self.store), 0.0))
 
     def test_survives_a_snapshot_it_cannot_read(self) -> None:
         with open(os.path.join(self.path, "current.json"), "w") as file:
