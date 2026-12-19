@@ -6,7 +6,7 @@ import sys
 import time
 from contextlib import closing
 
-from omarchy_reopen_windows import daemon, history, menu, registry
+from omarchy_reopen_windows import daemon, history, leaving, menu, registry
 from omarchy_reopen_windows.capture import Capturer, UnsteadyError
 from omarchy_reopen_windows.files import UntrustedFileError
 from omarchy_reopen_windows.hypr import Events, Hyprland, HyprlandError, socket_path
@@ -43,9 +43,15 @@ def main(arguments: list[str]) -> int:
     commands.add_parser("disable", help="neither save nor restore until enabled again")
     commands.add_parser("enable", help="save and restore again")
     commands.add_parser("daemon", help="what the user service runs")
-    command = parser.parse_args(arguments).command
+    leave = commands.add_parser("leave", help="what runs before Omarchy ends the session")
+    leave.add_argument("action", choices=leaving.WORDS)
+    leave.add_argument("--now", action="store_true", help="go on, whatever happens")
+    options = parser.parse_args(arguments)
+    command = options.command
     paths = Paths.from_environment()
     try:
+        if command == "leave":
+            return 0 if leave_session(paths, options.action, now=options.now) else leaving.CANCELLED
         with closing(Store(paths.state)) as store:
             match command:
                 case "status":
@@ -92,6 +98,20 @@ def run_daemon(paths: Paths, store: Store) -> None:
     capturer = create_capturer(paths, instance, proc, proc.read(os.getpid()))
     with closing(Events(socket_path(paths.runtime, instance))) as events:
         daemon.run(store, capturer, events, instance)
+
+
+def leave_session(paths: Paths, action: str, *, now: bool) -> bool:
+    """Whether the session may end."""
+    instance = daemon.current_instance()
+    try:
+        store = Store(paths.state)
+    except StoreError, OSError:
+        return leaving.goes_on(action, leaving.NOT_SAVED, now=now)
+    with closing(store):
+        # The shim runs this in a unit of its own, so under the same conditions as the apps.
+        proc = Proc()
+        capturer = create_capturer(paths, instance, proc, proc.read(os.getpid()))
+        return leaving.leave(store, capturer, instance, action, now=now)
 
 
 def save(paths: Paths, store: Store) -> None:

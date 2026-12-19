@@ -5,7 +5,7 @@ daemon, a shutdown and the command line can't undo each other's work.
 """
 
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 
 from omarchy_reopen_windows.session import Decision, Phase, Session, SessionError, check_instance
@@ -93,7 +93,7 @@ def autosave(store: Store, instance: str, live: Snapshot, known: Saved, taken_at
             return None
         saved = known.desktop
         thawed = session.thawed(count_apps(saved)) if session.closing else session
-        seen = thawed.seen(count_apps(live))
+        seen = thawed.seen(count_apps(live), taken_at)
         new = carry(live, saved, seen.expected)
         # A look that changes nothing isn't worth a write. When someone with an older desktop saves after
         # it, the next look corrects that.
@@ -120,6 +120,42 @@ def save_now(store: Store, instance: str, live: Snapshot, taken_at: float) -> bo
         store.commit(live)
         store.write_session(replace(session, phase=Phase.SETTLED, closing=False, expected={}))
         return True
+
+
+def freeze(store: Store, instance: str) -> bool:
+    """A shutdown begins: from here on only `checkpoint` saves. False when there is nothing to save."""
+    with store.locked():
+        session = store.read_session()
+        if not session or session.instance != instance or not session.enabled:
+            return False
+        if session.closing:
+            # An earlier shutdown didn't happen, and may have closed some windows already.
+            session = session.thawed(count_apps(store.newest() or EMPTY))
+        store.write_session(session.frozen(since_boot()))
+        return True
+
+
+def checkpoint(store: Store, instance: str, live: Snapshot, taken_at: float) -> None:
+    """Save the desktop that a shutdown is about to close. Only between `freeze` and `stay`."""
+    with store.locked():
+        session = store.read_session()
+        if not session or session.instance != instance or not session.closing:
+            return
+        # A restore that isn't over has opened only some of the windows, so its source has to stay.
+        if session.phase is not Phase.POSTPONED:
+            seen = session.seen(count_apps(live), taken_at)
+            # In this order for the same reason as in `autosave`.
+            store.commit(carry(live, store.newest() or EMPTY, seen.expected))
+            store.write_session(seen)
+
+
+def stay(store: Store, instance: str, asked: Collection[str]) -> None:
+    """The shutdown was called off. Apps that were `asked` to quit stay saved until they are open again."""
+    with store.locked():
+        session = store.read_session()
+        if session and session.instance == instance and session.closing:
+            saved = count_apps(store.newest() or EMPTY)
+            store.write_session(session.stayed(saved, asked, since_boot()))
 
 
 def set_skip_next(store: Store, skip: bool) -> None:

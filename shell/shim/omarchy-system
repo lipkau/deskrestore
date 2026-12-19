@@ -1,0 +1,80 @@
+#!/bin/bash
+# This folder comes first on PATH, so this runs wherever Omarchy calls its own omarchy-system by name.
+# It saves the desktop, lets apps quit as a whole, and then runs Omarchy's script.
+#
+# Nothing in here may keep the user from rebooting. Whatever fails, Omarchy's script runs. The only
+# thing that stops it is the exit code that says that the user was told, and how to go on anyway.
+
+shopt -s execfail
+
+CANCELLED=75
+UNIT=omarchy-reopen-windows-leave.service
+named=${BASH_SOURCE[0]%/*}
+here=$(cd -- "$named" 2>/dev/null && pwd -P)
+
+run_omarchys_own() {
+  local script
+  for script in /usr/share/omarchy/bin/omarchy-system /usr/bin/omarchy-system; do
+    if [[ -x $script && ! $script -ef ${BASH_SOURCE[0]} ]]; then
+      exec "$script" "$@"
+    fi
+  done
+  echo "omarchy-reopen-windows: Omarchy's own omarchy-system is missing" >&2
+  exit 127
+}
+
+# Without this folder, nothing started from here can end up in here again.
+without_this_folder() {
+  local rest=:$PATH: folder
+  for folder in "$named" "$here"; do
+    while [[ -n $folder && $rest == *":$folder:"* ]]; do
+      rest=${rest/":$folder:"/:}
+    done
+  done
+  rest=${rest#:}
+  printf '%s' "${rest%:}"
+}
+
+PATH=$(without_this_folder)
+export PATH
+
+case ${1-} in
+  logout | reboot | firmware | shutdown) ;;
+  *) run_omarchys_own "$@" ;;
+esac
+
+case $#:${2-} in
+  1:)
+    # Without Hyprland, as over SSH, there is no desktop to save.
+    [[ -n $here && -n ${HYPRLAND_INSTANCE_SIGNATURE-} ]] || run_omarchys_own "$@"
+    # Omarchy's script declines this on a computer whose firmware can't do it. Ask the same before any
+    # app quits for nothing.
+    if [[ $1 == firmware ]]; then
+      answer=$(busctl --timeout=5 call org.freedesktop.login1 /org/freedesktop/login1 \
+        org.freedesktop.login1.Manager CanRebootToFirmwareSetup 2>/dev/null)
+      [[ $answer == 's "yes"' ]] || run_omarchys_own "$@"
+    fi
+    # A unit of its own survives the terminal this was called from.
+    if systemd-run --user --collect --quiet --unit="$UNIT" \
+      --property=Type=exec --property=RuntimeMaxSec=75s \
+      --setenv=PATH --setenv=HYPRLAND_INSTANCE_SIGNATURE --setenv=OMARCHY_PATH \
+      "$here/omarchy-system" "$1" --leave; then
+      exit 0
+    fi
+    case $(systemctl --user show --property=ActiveState --value "$UNIT" 2>/dev/null) in
+      # Pressed twice. The first one is on its way, and ends by itself.
+      active | activating) exit 0 ;;
+    esac
+    run_omarchys_own "$@"
+    ;;
+  2:--leave | 2:--leave-now)
+    now=()
+    [[ $2 == --leave ]] || now=(--now)
+    timeout --kill-after=2s 40s "$here/../../bin/omarchy-reopen-windows" leave "$1" "${now[@]}"
+    if (( $? == CANCELLED )) && [[ $2 == --leave ]]; then
+      exit 0
+    fi
+    run_omarchys_own "$1"
+    ;;
+  *) run_omarchys_own "$@" ;;
+esac

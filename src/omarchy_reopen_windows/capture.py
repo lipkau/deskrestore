@@ -30,6 +30,8 @@ class Capture:
     """The live window behind each of the snapshot's windows, in the same order. Never saved."""
     skipped: Mapping[str, int]
     """How many windows were left out, by reason."""
+    processes: Mapping[int, int]
+    """When each process behind those clients started, by PID."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +39,8 @@ class LiveWindow:
     client: Client
     app: str
     terminal: Terminal | None
+    started: int
+    """When its process started."""
 
 
 class Capturer:
@@ -62,6 +66,7 @@ class Capturer:
             _snapshot(windows, monitors, workspaces, seats),
             tuple(window.client for window in windows),
             skipped,
+            {window.client.pid: window.started for window in windows},
         )
 
     def capture_soon(self, seconds: float = 5.0) -> Capture:
@@ -104,7 +109,7 @@ class Capturer:
                     if app.adapter is Adapter.TERMINAL:
                         # One process with several windows can't say which shell is in which.
                         terminal = read_terminal(verified, identifier, self._proc) if alone else UNKNOWN
-                    return LiveWindow(client, app.id, terminal)
+                    return LiveWindow(client, app.id, terminal, verified.process.start_time)
             except ProcessUnreadableError as error:
                 if pin.alive():
                     raise

@@ -5,7 +5,7 @@ way a session can be cut short is a plain sequence of calls.
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 
@@ -15,8 +15,11 @@ from omarchy_reopen_windows.snapshot import MAX_WINDOWS
 VERSION = 1
 MAX_FAILURES = 2
 INSTANCE = re.compile(r"[A-Za-z0-9_.-]{1,200}")
-# Omarchy's own power unit gives up after 30 s. A session that is still here later stays.
-FREEZE_SECONDS = 45.0
+# Apps get up to 15 s to quit, and then Omarchy's own power unit gives up after 30 s. A session that
+# is still here later stays.
+FREEZE_SECONDS = 60.0
+# An app that was asked to quit may need that long, for example until the user has answered a question.
+SLOW_QUIT_SECONDS = 120.0
 
 
 class SessionError(Exception):
@@ -60,6 +63,10 @@ class Session:
     """Desktops read earlier than this aren't saved, in seconds since boot.
 
     Set by a shutdown and by whatever was saved last: a slow writer may hold an older desktop."""
+    quitting_until: float = 0.0
+    """Until then, an open window may belong to an app that a shutdown asked to quit and that is slow.
+
+    Such an app has to stay in `expected`, although all its windows are still there."""
     expected: Mapping[str, int] = field(default_factory=dict)
     """How many windows of an app stay in the snapshot although fewer are open.
 
@@ -71,7 +78,7 @@ class Session:
     def from_document(cls, document: object) -> Session:
         if not isinstance(document, dict) or set(document) != {item.name for item in fields(cls)}:
             raise SessionError("the session record has unknown or missing fields")
-        not_before, expected = document["not_before"], document["expected"]
+        times, expected = (document["not_before"], document["quitting_until"]), document["expected"]
         valid = (
             # In Python, true and 1.0 equal 1, so look at the type as well.
             (type(document["version"]), document["version"]) == (int, VERSION)
@@ -81,8 +88,7 @@ class Session:
             and type(document["failures"]) is int
             and 0 <= document["failures"] <= MAX_FAILURES
             and all(type(document[name]) is bool for name in ("enabled", "skip_next", "closing"))
-            and type(not_before) is float
-            and 0 <= not_before < float("inf")
+            and all(type(time) is float and 0 <= time < float("inf") for time in times)
             and isinstance(expected, dict)
             and all(
                 is_app_id(app) and type(count) is int and 0 < count <= MAX_WINDOWS
@@ -127,8 +133,21 @@ class Session:
         phase = Phase.SETTLED if self.phase is Phase.POSTPONED else self.phase
         return replace(self, phase=phase, closing=False, expected=saved)
 
-    def seen(self, live: Mapping[str, int]) -> Session:
+    def stayed(self, saved: Mapping[str, int], asked: Collection[str], now: float) -> Session:
+        """The user was told that the shutdown stops here. `asked` are the apps that may be quitting."""
+        after = self.thawed(saved)
+        if self.phase is not Phase.POSTPONED:
+            # Nobody has closed any other window yet, so those are still the user's.
+            quitting = {app: count for app, count in saved.items() if app in asked}
+            after = replace(after, expected={**self.expected, **quitting})
+        # What an earlier attempt asked to quit may still be at it.
+        until = max(self.quitting_until, now + SLOW_QUIT_SECONDS if asked else 0.0)
+        return replace(after, not_before=now, quitting_until=until)
+
+    def seen(self, live: Mapping[str, int], taken_at: float) -> Session:
         """An app with all its windows is the user's again: closing them counts from now on."""
+        if taken_at < self.quitting_until:
+            return self
         left = {app: count for app, count in self.expected.items() if live.get(app, 0) < count}
         return replace(self, expected=left)
 

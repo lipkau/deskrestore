@@ -11,6 +11,7 @@ lint:
 	$(PYTHON) -m ruff check
 	$(PYTHON) -m ruff format --check
 	$(PYTHON) -m mypy
+	shellcheck -x shell/shim/omarchy-system desktop-checks/*.sh
 
 test:
 	PYTHONPATH=src $(PYTHON) -W error -m unittest discover -s tests -t .

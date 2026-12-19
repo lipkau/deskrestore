@@ -52,7 +52,7 @@ class FakeSession:
         if self.error:
             raise self.error
         return Capture(
-            desktop(*self.apps), tuple(client(10 + number) for number in range(len(self.apps))), {}
+            desktop(*self.apps), tuple(client(10 + number) for number in range(len(self.apps))), {}, {}
         )
 
 
