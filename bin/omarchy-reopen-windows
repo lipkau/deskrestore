@@ -1,0 +1,11 @@
+#!/usr/bin/python3 -I
+# -I keeps PYTHONPATH and the current folder from choosing the code that runs.
+import os
+import sys
+
+root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(root, "src"))
+
+from omarchy_reopen_windows.cli import main  # noqa: E402
+
+sys.exit(main(sys.argv[1:]))

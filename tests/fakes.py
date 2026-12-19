@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from omarchy_reopen_windows.proc import (
     NAMESPACES,
     Process,
+    ProcessGoneError,
     ProcessHiddenError,
     ProcessUnreadableError,
     RunningFile,
@@ -44,7 +45,8 @@ class FakePin:
 
     def alive(self) -> bool:
         process = self.proc.processes.get(self.pid)
-        return process is not None and process.start_time == self.start_time
+        ended = self.pid in self.proc.zombies
+        return not ended and process is not None and process.start_time == self.start_time
 
     def wait(self, timeout: float) -> bool:
         return not self.alive()
@@ -63,6 +65,9 @@ class FakeProc:
     terminated: list[int] = field(default_factory=list)
     stubborn: set[int] = field(default_factory=set)
     hidden: set[int] = field(default_factory=set)
+    zombies: set[int] = field(default_factory=set)
+    broken: set[int] = field(default_factory=set)
+    """Processes whose every read fails."""
     after_read: dict[int, Process | None] = field(default_factory=dict)
     """What a PID becomes right after it was read, None for nothing."""
 
@@ -74,11 +79,11 @@ class FakeProc:
     @contextmanager
     def pin(self, pid: int) -> Iterator[FakePin]:
         if pid not in self.processes:
-            raise ProcessUnreadableError(str(pid))
+            raise ProcessGoneError(str(pid))
         yield FakePin(self, pid, self.processes[pid].start_time)
 
     def read(self, pid: int) -> Process:
-        if pid not in self.processes:
+        if pid not in self.processes or pid in self.zombies | self.broken:
             raise ProcessUnreadableError(str(pid))
         if pid in self.hidden:
             raise ProcessHiddenError(str(pid))

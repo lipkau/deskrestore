@@ -85,7 +85,22 @@ class Store:
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise StoreError("the daemon is running already") from None
+            file.truncate()
+            file.write(str(os.getpid()).encode())
+            file.flush()
             yield
+
+    def daemon(self) -> int | None:
+        """The PID of the daemon that runs now."""
+        with (
+            contextlib.suppress(FileNotFoundError, ValueError),
+            os.fdopen(self._open(DAEMON_FILE, os.O_RDONLY), "rb") as file,
+        ):
+            try:
+                fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return int(file.read(20))
+        return None
 
     def load(self, generation: Generation) -> Snapshot | None:
         """None when there is no such snapshot. Raises SnapshotError when it can't be used."""
@@ -99,6 +114,9 @@ class Store:
                 if (found := self.load(generation)) is not None:
                     return found
         return None
+
+    def written_at(self, generation: Generation) -> float:
+        return os.stat(generation.file, dir_fd=self._folder, follow_symlinks=False).st_mtime
 
     def commit(self, new: Snapshot) -> bool:
         """Make `new` the current snapshot. False when it already is."""

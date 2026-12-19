@@ -1,0 +1,144 @@
+"""Save which apps are open and where, and what the next login does with them."""
+
+import argparse
+import os
+import sys
+import time
+from contextlib import closing
+
+from omarchy_reopen_windows import daemon, history, menu, registry
+from omarchy_reopen_windows.capture import Capturer, UnsteadyError
+from omarchy_reopen_windows.files import UntrustedFileError
+from omarchy_reopen_windows.hypr import Events, Hyprland, HyprlandError, socket_path
+from omarchy_reopen_windows.identity import Identifier
+from omarchy_reopen_windows.paths import Paths
+from omarchy_reopen_windows.proc import Proc, Process, ProcessHiddenError, ProcessUnreadableError
+from omarchy_reopen_windows.registry import RegistryError
+from omarchy_reopen_windows.session import InstanceError, SessionError
+from omarchy_reopen_windows.snapshot import Snapshot, SnapshotError, count_apps
+from omarchy_reopen_windows.store import Generation, Store, StoreError
+
+LABEL_WIDTH = 22
+FAILURES = (
+    HyprlandError,
+    InstanceError,
+    ProcessHiddenError,
+    ProcessUnreadableError,
+    RegistryError,
+    SessionError,
+    SnapshotError,
+    StoreError,
+    UnsteadyError,
+    UntrustedFileError,
+    OSError,
+)
+
+
+def main(arguments: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="omarchy-reopen-windows", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("status", help="show what is saved, and which open windows would be")
+    commands.add_parser("save", help="save the desktop as it is now, also when it has fewer windows")
+    commands.add_parser("skip-next", help="don't restore at the next login")
+    commands.add_parser("disable", help="neither save nor restore until enabled again")
+    commands.add_parser("enable", help="save and restore again")
+    commands.add_parser("daemon", help="what the user service runs")
+    command = parser.parse_args(arguments).command
+    paths = Paths.from_environment()
+    try:
+        with closing(Store(paths.state)) as store:
+            match command:
+                case "status":
+                    show_status(paths, store)
+                case "save":
+                    save(paths, store)
+                case "skip-next":
+                    history.set_skip_next(store, True)
+                    print("The next login starts without restoring. The snapshot is kept.")
+                case "disable" | "enable":
+                    history.set_enabled(store, command == "enable")
+                case "daemon":
+                    run_daemon(paths, store)
+    except FAILURES as error:
+        print(f"omarchy-reopen-windows: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def create_capturer(paths: Paths, instance: str, proc: Proc, reference: Process) -> Capturer:
+
+    def create_identifier() -> Identifier:
+        entries = menu.load(menu.find_folders(paths.home, os.environ))
+        return Identifier(registry.load(paths.registry, paths.home, entries), proc, reference, paths.runtime)
+
+    return Capturer(Hyprland(instance), create_identifier, proc)
+
+
+def create_visiting_capturer(paths: Paths, store: Store, instance: str) -> Capturer:
+    """For a command from a shell, which may run in a sandbox or a login that apps don't share.
+
+    So windows are compared with the daemon, which runs where apps get launched.
+    """
+    proc = Proc()
+    pid = store.daemon()
+    if pid is None:
+        raise StoreError("the service omarchy-reopen-windows isn't running")
+    return create_capturer(paths, instance, proc, proc.read(pid))
+
+
+def run_daemon(paths: Paths, store: Store) -> None:
+    instance = daemon.current_instance()
+    proc = Proc()
+    capturer = create_capturer(paths, instance, proc, proc.read(os.getpid()))
+    with closing(Events(socket_path(paths.runtime, instance))) as events:
+        daemon.run(store, capturer, events, instance)
+
+
+def save(paths: Paths, store: Store) -> None:
+    instance = daemon.current_instance()
+    taken_at = history.since_boot()
+    captured = create_visiting_capturer(paths, store, instance).capture_soon()
+    if not history.save_now(store, instance, captured.snapshot, taken_at):
+        raise StoreError(
+            "a restore or a shutdown is under way, or omarchy-reopen-windows is off or hasn't started"
+        )
+    print(f"Saved {len(captured.snapshot.windows)} windows.")
+
+
+def show_status(paths: Paths, store: Store) -> None:
+    session = store.read_session()
+    if session is None:
+        print("omarchy-reopen-windows hasn't run yet.")
+    else:
+        print(f"Saving and restoring: {'on' if session.enabled else 'off'}")
+        restores = session.enabled and not session.skip_next
+        print(f"Next login:           {'restores' if restores else 'starts without restoring'}")
+        print(f"This session:         {session.phase}")
+    for generation in Generation:
+        label = f"Saved, {generation}:".ljust(LABEL_WIDTH)
+        try:
+            saved = store.load(generation)
+        except (SnapshotError, StoreError) as error:
+            print(f"{label}can't be used: {error}")
+            continue
+        if saved:
+            written = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(store.written_at(generation)))
+            print(f"{label}{_describe(saved)}, {written}")
+    for app in registry.load(paths.registry, paths.home).apps.values():
+        # The list has apps that aren't installed. But with one path of two, it is likely out of date.
+        paths_of_app = (*app.executables, app.launch[0])
+        for path in paths_of_app:
+            if not os.path.exists(path) and any(map(os.path.exists, paths_of_app)):
+                print(f"Check apps.toml:      {app.id}, {path} is missing")
+    if "HYPRLAND_INSTANCE_SIGNATURE" in os.environ:
+        captured = create_visiting_capturer(paths, store, daemon.current_instance()).capture_soon()
+        print(f"Open and saved:       {_describe(captured.snapshot)}")
+        for reason, count in sorted(captured.skipped.items()):
+            print(f"Left out:             {count}, because {reason}")
+
+
+def _describe(desktop: Snapshot) -> str:
+    return (
+        ", ".join(f"{count} {menu.shorten(app)}" for app, count in sorted(count_apps(desktop).items()))
+        or "no windows"
+    )

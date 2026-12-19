@@ -109,8 +109,7 @@ class Proc:
 
     def read(self, pid: int) -> Process:
         try:
-            # The name in parentheses is the process's own choice and can hold anything, ")" included.
-            stat = _read_text(pid, "stat").rpartition(")")[2].split()
+            stat = _read_stat(pid)
             status = dict(
                 line.split(":\t", 1) for line in _read_text(pid, "status").splitlines() if ":\t" in line
             )
@@ -165,6 +164,11 @@ def _unreadable(pid: int, error: Exception) -> Exception:
 def _read_text(pid: int, name: str) -> str:
     with open(f"/proc/{pid}/{name}", encoding="utf-8", errors="surrogateescape") as file:
         return file.read()
+
+
+def _read_stat(pid: int) -> list[str]:
+    # The name in parentheses is the process's own choice and can hold anything, ")" included.
+    return _read_text(pid, "stat").rpartition(")")[2].split()
 
 
 def _read_control_group(pid: int) -> str:
