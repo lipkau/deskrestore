@@ -36,6 +36,22 @@ saved, which of the open windows are, and why the others aren't.
 Windows are left out when their program has no entry in the app menu, such as one you start from a terminal, or when it
 runs in a sandbox other than Flatpak's.
 
+## What happens when you reboot
+
+> The scripts in [`desktop-checks/`](desktop-checks/) test this section on a real desktop. Nobody has run them yet, so
+> it isn't confirmed that Omarchy's menu and updates reach omarchy-reopen-windows, or that Brave keeps all its windows.
+
+When you log out, reboot or shut down from Omarchy's menu, or when an update offers a reboot, omarchy-reopen-windows
+first saves the desktop. Then it asks apps that reopen their own windows, such as Brave, to quit as a whole. They get 15
+seconds. Then Omarchy closes the rest and goes on.
+
+If the desktop can't be saved, or an app doesn't quit, perhaps because it asks you something, it stops and tells you why.
+The notification has a button that goes on anyway. If omarchy-reopen-windows itself is broken, Omarchy reboots as if it
+weren't there.
+
+`omarchy reboot`, `omarchy system reboot` and `systemctl reboot` skip all this. You then get back what was last saved
+automatically, and an app that reopens its own windows may have forgotten some.
+
 This is an independent project, not part of Omarchy.
 
 ## Security

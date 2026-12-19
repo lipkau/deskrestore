@@ -13,6 +13,10 @@ library only.
 The tests need no Omarchy desktop: `tests/fakes.py` stands in for the kernel, the compositor and the apps. When a
 change depends on how the real ones behave, read Omarchy's and Hyprland's source at the supported version.
 
+Some questions only a real desktop can answer. The scripts in `desktop-checks/` ask them. Each says first what it will
+do, uses throwaway profiles, and never ends the session. Until one was run, treat its answer as unknown, and make the
+code fail safely.
+
 Decisions and the alternatives to them are in `docs/decisions/`.
 
 ## Rules
