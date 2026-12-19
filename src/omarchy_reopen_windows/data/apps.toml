@@ -1,0 +1,82 @@
+# Apps that have an entry in the app menu are saved and reopened without being listed here. This file is for
+# apps that need more than that, and for those that should stay out:
+#
+#   leave_out = ["org.example.Player", "foot"]
+#
+# `omarchy-reopen-windows status` shows the names. An app with settings below goes by those.
+#
+#   adapter      plain     one launch for each saved window
+#                terminal  the same, in the last directory and with a listed TUI
+#                session   one launch, after which the app reopens its own windows
+#   executables  the files the app's process runs, not a wrapper script
+#   launch       the program and its fixed arguments, started without a shell
+#   classes      save only windows of these classes; without it, all windows of the app
+#   quit         "sigterm" asks the whole app to quit before a shutdown closes its windows one by one
+#
+# An ordinary app needs three settings:
+#
+#   [apps.calculator]
+#   adapter = "plain"
+#   executables = ["/usr/bin/gnome-calculator"]
+#   launch = ["/usr/bin/gnome-calculator"]
+
+version = 1
+leave_out = []
+
+[apps.brave]
+adapter = "session"
+executables = ["/opt/brave-bin/brave"]
+launch = ["/usr/bin/brave", "--restore-last-session"]
+# Brave's web apps run in the same process, and its session restore leaves them out.
+classes = ["brave-browser"]
+quit = "sigterm"
+
+[apps.chrome]
+adapter = "session"
+executables = ["/opt/google/chrome/chrome"]
+launch = ["/usr/bin/google-chrome-stable", "--restore-last-session"]
+classes = ["google-chrome"]
+quit = "sigterm"
+
+[apps.chromium]
+adapter = "session"
+executables = ["/usr/lib/chromium/chromium"]
+launch = ["/usr/bin/chromium", "--restore-last-session"]
+classes = ["chromium"]
+quit = "sigterm"
+
+[apps.edge]
+adapter = "session"
+executables = ["/opt/microsoft/msedge/msedge"]
+launch = ["/usr/bin/microsoft-edge-stable", "--restore-last-session"]
+classes = ["microsoft-edge"]
+quit = "sigterm"
+
+[apps.foot]
+adapter = "terminal"
+executables = ["/usr/bin/foot"]
+launch = ["/usr/bin/foot"]
+shells = ["/usr/bin/bash", "/usr/bin/zsh", "/usr/bin/fish"]
+
+[apps.foot.tuis]
+btop = { executable = "/usr/bin/btop" }
+htop = { executable = "/usr/bin/htop" }
+lf = { executable = "/usr/bin/lf" }
+nvim = { executable = "/usr/bin/nvim" }
+ranger = { executable = "/usr/bin/ranger", interpreter = "/usr/bin/python3" }
+vim = { executable = "/usr/bin/vim" }
+yazi = { executable = "/usr/bin/yazi" }
+
+[apps.vscode]
+adapter = "session"
+executables = ["/opt/visual-studio-code/code"]
+launch = ["/usr/bin/code"]
+# Nobody has shown yet that VS Code reopens every window after a SIGTERM, so Omarchy closes it.
+quit = "none"
+
+[apps.t3code]
+adapter = "plain"
+single_instance = true
+executables = ["~/.local/share/t3code/T3-Code.AppImage"]
+launch = ["~/.local/share/t3code/T3-Code.AppImage", "--appimage-extract-and-run"]
+appimage_executable = "t3code"

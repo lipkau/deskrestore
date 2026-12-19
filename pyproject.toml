@@ -1,0 +1,25 @@
+[project]
+name = "omarchy-reopen-windows"
+version = "0.1.0"
+description = "Reopens approved apps where they were after a reboot of an Omarchy desktop"
+requires-python = ">=3.15"
+dependencies = []
+
+[tool.ruff]
+line-length = 110
+target-version = "py315"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "RUF"]
+# S603: every subprocess here takes an argument array, never shell text; the rule can't tell.
+ignore = ["S603"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+
+[tool.mypy]
+strict = true
+python_version = "3.15"
+mypy_path = "src"
+packages = ["omarchy_reopen_windows"]
