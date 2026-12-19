@@ -6,11 +6,12 @@ import sys
 import time
 from contextlib import closing
 
-from omarchy_reopen_windows import daemon, history, leaving, menu, registry
+from omarchy_reopen_windows import daemon, history, install, leaving, menu, registry
 from omarchy_reopen_windows.capture import Capturer, UnsteadyError
 from omarchy_reopen_windows.files import UntrustedFileError
 from omarchy_reopen_windows.hypr import Events, Hyprland, HyprlandError, socket_path
 from omarchy_reopen_windows.identity import Identifier
+from omarchy_reopen_windows.install import InstallError
 from omarchy_reopen_windows.paths import Paths
 from omarchy_reopen_windows.proc import Proc, Process, ProcessHiddenError, ProcessUnreadableError
 from omarchy_reopen_windows.registry import RegistryError
@@ -22,6 +23,7 @@ from omarchy_reopen_windows.store import Generation, Store, StoreError
 LABEL_WIDTH = 22
 FAILURES = (
     HyprlandError,
+    InstallError,
     InstanceError,
     ProcessHiddenError,
     ProcessUnreadableError,
@@ -47,12 +49,23 @@ def main(arguments: list[str]) -> int:
     leave = commands.add_parser("leave", help="what runs before Omarchy ends the session")
     leave.add_argument("action", choices=leaving.WORDS)
     leave.add_argument("--now", action="store_true", help="go on, whatever happens")
+    commands.add_parser("install", help="install or update it for this user")
+    remove = commands.add_parser("uninstall", help="remove it with its settings and snapshots")
+    remove.add_argument("--yes", action="store_true", help="don't ask first")
     options = parser.parse_args(arguments)
     command = options.command
     paths = Paths.from_environment()
     try:
         if command == "leave":
             return 0 if leave_session(paths, options.action, now=options.now) else leaving.CANCELLED
+        if command == "install":
+            install.install(paths, ask)
+            return 0
+        if command == "uninstall":
+            if options.yes or ask("Remove omarchy-reopen-windows, your list of apps and all snapshots?"):
+                install.uninstall(paths)
+                print("Removed.")
+            return 0
         with closing(Store(paths.state)) as store:
             match command:
                 case "status":
@@ -70,6 +83,14 @@ def main(arguments: list[str]) -> int:
         print(f"omarchy-reopen-windows: {error}", file=sys.stderr)
         return 1
     return 0
+
+
+def ask(question: str) -> bool:
+    """No without a terminal."""
+    try:
+        return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
 
 
 def create_capturer(paths: Paths, instance: str, proc: Proc, reference: Process) -> Capturer:
